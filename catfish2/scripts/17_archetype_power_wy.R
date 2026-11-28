@@ -62,6 +62,17 @@ USE_TF <- if (length(args) >= 5) as.logical(args[[5]]) else TRUE
 if (length(args) >= 6) TAU_GRID_DEFAULT <- as.numeric(strsplit(args[[6]], ",")[[1]])
 TAG <- paste0(if (isTRUE(USE_TF)) "" else "_noTF",
               if (length(args) >= 6) sprintf("_tau%s", gsub("[.,]", "", args[[6]])) else "")
+## B_BONF (environment, default 0 = off). Adds Bonferroni on MVN-CALIBRATED p
+## (power_bonf_cal), the baseline that separates within-pathway calibration from
+## the family-wise step. Pathway 1 gets its own null bank of B_BONF draws, so the
+## calibrated p reaches 1/(B_BONF+1), well below alpha/K. The bank uses its own
+## seed and the RNG state is restored, so every other column is unchanged. Also
+## writes the WY cutoff as an effective number of tests, K_eff = alpha / p1(cutoff).
+## Output gets the suffix _bonf so the paper's file is not overwritten.
+##   B_BONF=100000 Rscript 17_archetype_power_wy.R 2000 1000 0.5,1,1.5,2,2.5,3 5,20,50 TRUE 0.01,0.05,0.5
+B_BONF <- as.integer(Sys.getenv("B_BONF", "0"))
+if (B_BONF > 0L) TAG <- paste0(TAG, "_bonf")
+keff_rows <- list()
 set.seed(20260706)
 
 G     <- 3000L     # genes in the universe
@@ -128,6 +139,29 @@ for (m in SIZES) {
   cat("    WY thresholds (log p): ")
   cat(paste(sprintf("%s=%.2f", STATS, thr_wy), collapse = "  "), "\n")
 
+  big1 <- NULL
+  if (B_BONF > 0L) {
+    rs <- .Random.seed
+    set.seed(20260706L + m)
+    big_mat <- matrix(NA_real_, B_BONF, length(STATS), dimnames = list(NULL, STATS))
+    for (b in seq_len(B_BONF)) {
+      z  <- draw_universe_z(uni)
+      lp <- stats::pnorm(z, lower.tail = FALSE, log.p = TRUE)
+      big_mat[b, ] <- components_from_draw(lp, z, paths1, G)[1, STATS]
+    }
+    big1 <- lapply(STATS, function(s) sort(big_mat[is.finite(big_mat[, s]), s]))
+    names(big1) <- STATS
+    rm(big_mat)
+    assign(".Random.seed", rs, envir = .GlobalEnv)
+    p1_thr <- vapply(STATS, function(s)
+      (1 + findInterval(thr_wy[[s]], big1[[s]])) / (length(big1[[s]]) + 1), numeric(1))
+    keff_rows[[length(keff_rows) + 1L]] <- data.frame(m = m, method = STATS, K = K,
+      p1_at_wy_cutoff = p1_thr, K_eff = ALPHA / p1_thr, b_bonf = B_BONF,
+      stringsAsFactors = FALSE)
+    cat("    WY cutoff as effective number of tests: ")
+    cat(paste(sprintf("%s=%.0f", STATS, ALPHA / p1_thr), collapse = "  "), "\n")
+  }
+
   for (arch in ARCHETYPES) {
     for (eff in EFFECTS) {
       ## evaluation draws: signal in pathway 1 only, so score pathway 1 only
@@ -142,13 +176,18 @@ for (m in SIZES) {
       for (s in STATS) {
         p_marg <- vapply(obs[, s], function(o) mvn_calibrate(o, null_1[[s]]),
                          numeric(1))
-        res[[length(res) + 1L]] <- data.frame(
+        row <- data.frame(
           m = m, archetype = arch$code, archetype_label = arch$label,
           effect_scale = eff, method = s,
           power_marginal = mean(p_marg <= ALPHA, na.rm = TRUE),
           power_wy       = mean(obs[, s] <= thr_wy[[s]], na.rm = TRUE),
           power_bonf     = mean(exp(obs[, s]) <  ALPHA / K, na.rm = TRUE),
           stringsAsFactors = FALSE)
+        if (!is.null(big1)) {
+          p_cal <- (1 + findInterval(obs[, s], big1[[s]])) / (length(big1[[s]]) + 1)
+          row$power_bonf_cal <- mean(p_cal <= ALPHA / K, na.rm = TRUE)
+        }
+        res[[length(res) + 1L]] <- row
       }
       w <- vapply(STATS, function(s)
              mean(obs[, s] <= thr_wy[[s]], na.rm = TRUE), numeric(1))
@@ -162,6 +201,9 @@ for (m in SIZES) {
 
 out <- do.call(rbind, res)
 write.csv(out, file.path(OUT, sprintf("17_archetype_power_wy%s.csv", TAG)), row.names = FALSE)
+if (length(keff_rows))
+  write.csv(do.call(rbind, keff_rows),
+            file.path(OUT, sprintf("17_archetype_keff%s.csv", TAG)), row.names = FALSE)
 
 ## omnibus regret: how much family-wise power the omnibus gives up against the
 ## best single component in the same (m, archetype, effect) cell.

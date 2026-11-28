@@ -15,6 +15,16 @@ args  <- commandArgs(trailingOnly = TRUE)
 NREP  <- if (length(args) >= 1) as.integer(args[[1]]) else 500L   # null datasets
 B     <- if (length(args) >= 2) as.integer(args[[2]]) else 1000L  # calibration draws
 NP    <- if (length(args) >= 3) as.integer(args[[3]]) else 200L   # pathways per dataset
+## B_BONF (environment, default 0 = off). Size of an extra per-size null bank
+## used only for a Bonferroni correction of the MVN-CALIBRATED p-values, the
+## baseline that separates within-pathway calibration from the family-wise step.
+## The bank of B draws floors calibrated p at 1/(B+1), above alpha/NP, so
+## Bonferroni on it could never reject. The extra bank uses its own seed and the
+## RNG state is restored afterwards, so every other number is unchanged.
+## Under the global null Holm rejects something only if Bonferroni does, so its
+## family-wise error is the same column.
+##   B_BONF=100000 Rscript 01_null_calibration.R 500 1000 200
+B_BONF <- as.integer(Sys.getenv("B_BONF", "0"))
 set.seed(20260706)
 
 RHO  <- c(independent = 0.0, moderate = 0.3, strong = 0.6)
@@ -31,6 +41,16 @@ for (rn in names(RHO)) {
     U <- safe_chol(R_exch(m, RHO[[rn]]))
     ## shared per-size null bank for MVN calibration
     bank <- components_from_zmat(draw_zmat(U, B))[, "Omnibus"]
+    big <- NULL
+    if (B_BONF > 0L) {
+      rs <- .Random.seed
+      set.seed(20260706L + 1000L * match(rn, names(RHO)) + m)
+      chunks <- split(seq_len(B_BONF), ceiling(seq_len(B_BONF) / 200L))   # small blocks: cost grows faster than linearly with block size
+      big <- unlist(lapply(chunks, function(ix)
+        components_from_zmat(draw_zmat(U, length(ix)))[, "Omnibus"]), use.names = FALSE)
+      big <- sort(big[is.finite(big)])
+      assign(".Random.seed", rs, envir = .GlobalEnv)
+    }
 
     p_analytic <- numeric(NREP * NP)
     p_mvn      <- numeric(NREP * NP)
@@ -67,7 +87,7 @@ for (rn in names(RHO)) {
 
     for (ai in seq_along(ALPHA)) {
       a <- ALPHA[ai]
-      res[[length(res) + 1L]] <- data.frame(
+      row <- data.frame(
         rho = RHO[[rn]], ld = rn, m = m, alpha = a,
         t1_analytic   = type1(p_analytic, a),
         t1_mvn        = type1(p_mvn, a),
@@ -81,6 +101,14 @@ for (rn in names(RHO)) {
         lambda_analytic = lambda_gc(p_analytic),
         lambda_mvn      = lambda_gc(p_mvn),
         stringsAsFactors = FALSE)
+      if (!is.null(big)) {
+        ## smallest calibrated p in each family, against the big bank; Bonferroni
+        ## (and Holm) make a false call iff it is <= alpha/NP
+        p_min_cal <- (1 + findInterval(minp_wy, big)) / (length(big) + 1)
+        row$t1_calbonf_fwer <- mean(p_min_cal <= a / NP)
+        row$b_bonf <- length(big)
+      }
+      res[[length(res) + 1L]] <- row
     }
     cat(sprintf("  LD=%-11s m=%-3d  analytic t1(.05)=%.4f  mvn=%.4f  lambda_an=%.2f\n",
                 rn, m, type1(p_analytic, 0.05), type1(p_mvn, 0.05), lambda_gc(p_analytic)))
