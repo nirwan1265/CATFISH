@@ -439,7 +439,11 @@ In large GWAS, gene $p$-values fall below the smallest positive double-precision
 
 CATFISH ranks genes by a score over three layers of evidence,
 \[
-\mathrm{Score}(g)=S_{\mathrm{GWAS}}(g)+S_{\mathrm{MAGMA}}(g)+S_{\mathrm{PATH}}(g),\qquad S_\bullet(g)=-\log_{10}\!\left(r_\bullet(g)/N_\bullet\right),
+\mathrm{Score}(g)=S_{\mathrm{GWAS}}(g)+S_{\mathrm{MAGMA}}(g)+S_{\mathrm{PATH}}(g),
+\]
+with each layer scored as
+\[
+S_\bullet(g)=-\log_{10}\!\left(r_\bullet(g)/N_\bullet\right),
 \]
 where $r_{\mathrm{GWAS}}$ is the gene's rank by its strongest variant, $r_{\mathrm{MAGMA}}$ its rank by its MAGMA $p$-value, $r_{\mathrm{PATH}}$ the rank of its best pathway by $z_k$, and $N_\bullet$ the number of genes ranked in that layer; a gene missing a layer scores zero for it. Each term is $-\log_{10}$ of a rank-based empirical $p$-value, the fraction of genes ranked at least as high on that layer, so the score combines the three layers with equal weight, as Fisher's method combines $p$-values. It has no tuned parameter and applies unchanged to any species or pathway database, which matters because most species have no curated causal genes on which layer weights could be learned. To measure what the pathway layer adds, genes were also ranked without it (pathway weight $0$; GWAS+MAGMA). Because a gene's own association contributes to the evidence of its pathways, we also recomputed the pathway evidence of selected genes with each gene left out of its own pathways (leave one gene out), keeping every other gene unchanged; a gene's pathway evidence without itself was never taken as stronger than with itself (Supplementary Methods SM5). The score is a ranking, not an inferential model: it has no $p$-value.
 
