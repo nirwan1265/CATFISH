@@ -1,251 +1,127 @@
 # CATFISH
 
-**CATFISH** (Combining **C**auchy combination test (ACAT), **A**daptive **T**Fisher, **F**isher's method, m**I**n-P, and **S**touffer's method for **H**olistic pathway analysis) is an R package for post-GWAS pathway analysis. It takes MAGMA gene-level results, scores every pathway with five complementary tests combined into one omnibus, and calibrates the omnibus with a Westfall--Young procedure that accounts for gene--gene correlation and controls the family-wise error rate across pathways. It then ranks candidate genes by combining SNP-, gene- and pathway-level evidence.
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+![Language: R](https://img.shields.io/badge/language-R-276DC3.svg)
 
-## What CATFISH does
+**CATFISH** (Combining **C**auchy combination test (ACAT), **A**daptive **T**Fisher, **F**isher's method, m**I**n-P and **S**touffer's method for **H**olistic pathway analysis) is an R package for pathway analysis of genome-wide association studies (GWAS). It finds the biological pathways behind a trait and ranks the genes most likely to drive the association.
 
-- Runs five pathway tests on gene-level GWAS statistics (ACAT, Fisher, adaptive soft TFisher, minP, Stouffer) and combines them with ACAT into an omnibus.
-- Calibrates the omnibus against a genome-wide correlated null: each null replicate draws one vector of gene z-scores, chromosome by chromosome, from the MAGMA gene--gene correlations, and scores every pathway on that same draw. This gives each pathway a calibrated p-value and a Westfall--Young family-wise p-value.
-- Works in log space, so gene p-values far below 1e-300 keep their order.
-- Applies gene-level genomic control: the gene z-scores of each GWAS are centred at their median before testing, because a GWAS can carry a genome-wide shift that the correlated null does not contain.
-- Wraps MAGMA (annotation and gene analysis, per chromosome) and reads its output back.
-- Ships pathways for maize, sorghum, arabidopsis, PlantCyc, *Drosophila* and human (HumanCyc, Reactome), and reads GMT, BioCyc and PMN files.
-- Ranks candidate genes with `gene_prioritize()`.
+Genes rarely act alone, so the signal of a complex trait is often spread across many genes of the same pathway. CATFISH tests every pathway with five complementary statistics, so it picks up both a few strong genes and many weak ones. A simulation-based correction accounts for the correlation between nearby genes and the overlap between pathways, so false positives stay under control across thousands of pathways.
 
-## Pathway signal archetypes
+**Highlights**
 
-Different pathway signal shapes favour different tests, and the shape of a real pathway's signal is unknown, so CATFISH runs all five and lets the omnibus pick up signal whatever its shape.
+- In cholesterol GWAS from five human ancestry groups, CATFISH ranked lipoprotein metabolism as the top pathway in every analysis.
+- Across nine human diseases and traits, its gene ranking recovered more known disease genes than an established machine-learning method, with no training.
+- In sorghum, it pointed to two enzyme genes at a new locus that controls stem sugar and fibre.
+- In simulations, it kept false positives at the expected rate when genes were strongly correlated, and found sparse signals that standard tools missed.
 
-| Archetype | Abbrev | Gene-level p-value pattern | Best methods |
-|-----------|--------|---------------------------|-------------|
-| Strong Sparse Signal | **SSS** | Few genes with extremely small p-values; most near null | ACAT, minP |
-| Moderate Dense Signal | **MDS** | Many genes with modest consistent signal, no dominant gene | Fisher, Stouffer, soft TFisher |
-| Weak Diffuse Enrichment | **WDE** | Subtle pathway-wide shift; few or none individually significant | Stouffer, Fisher |
-| Mixed Signal Architecture | **MSA** | One/few strong drivers plus broader moderate support | soft TFisher, Fisher, ACAT |
-| Single-Gene Proxy | **SGP** | One dominant gene; rest near null | minP, ACAT *(interpret cautiously)* |
-
-![Ranked gene-level association profiles for the five pathway signal archetypes](man/figures/archetypes.png)
-
-*Within-pathway gene -log10(p), ranked from strongest to weakest, for the five archetypes: (A) Strong Sparse Signal, (B) Moderate Dense Signal, (C) Weak Diffuse Enrichment, (D) Mixed Signal Architecture, (E) Single-Gene Proxy. Horizontal lines mark representative significance thresholds.*
+**Works for any organism.** CATFISH needs only gene-level association results and a file that says which genes belong to which pathway. Pathways for human, fruit fly, maize, sorghum, Arabidopsis and other plants are built in. CATFISH also includes an R wrapper for [MAGMA](https://ctg.cncr.nl/software/magma), so the whole workflow, from GWAS summary statistics to pathways and candidate genes, runs from R.
 
 ## Installation
-
-### 1) MAGMA (external)
-
-Download MAGMA from https://ctg.cncr.nl/software/magma. It is needed for the MAGMA steps only; the pathway and gene-ranking functions run without it.
-
-### 2) CATFISH
-
-One command installs CATFISH and everything it needs:
 
 ```r
 install.packages("remotes")
 remotes::install_github("nirwan1265/CATFISH")
 ```
 
-R packages list their dependencies in the `DESCRIPTION` file, R's equivalent of a `requirements.txt`, and `install_github()` reads it. The required packages are installed automatically: ACAT (from GitHub, via the `Remotes` field), TFisher and data.table (from CRAN).
+The required packages (data.table, TFisher, and ACAT from GitHub) install automatically. They are listed in the [`DESCRIPTION`](DESCRIPTION) file, R's version of a `requirements.txt`.
 
-**Optional packages** add features to some functions; CATFISH runs without them:
+To keep CATFISH in its own conda environment instead:
 
-| Package | Source | Used for |
-|---|---|---|
-| metap | CRAN | minP via `metap::minimump` in `catfish_minp_pathways()` |
-| evir | CRAN | GPD tail extrapolation (`tail_mode = "hybrid_gpd"`) in `catfish_omni2_pathways()` |
-| qvalue, IHW | Bioconductor | Storey q-values and IHW in `catfish_omni2_pathways()` (falls back to BH / NA) |
-| rtracklayer, GenomicRanges, S4Vectors | Bioconductor | GFF3 import in `get_gene_lengths()` (otherwise a built-in reader is used) |
-
-To install all of them:
-
-```r
-install.packages(c("metap", "evir", "BiocManager"))
-BiocManager::install(c("qvalue", "IHW", "rtracklayer", "GenomicRanges", "S4Vectors"))
+```bash
+conda create -n catfish -c conda-forge r-base r-remotes r-data.table
+conda activate catfish
+Rscript -e 'remotes::install_github("nirwan1265/CATFISH")'
 ```
 
-### 3) MAGMA path
+[MAGMA](https://ctg.cncr.nl/software/magma) is only needed when you start from SNP-level GWAS results. Download it and tell CATFISH where it is:
+
+```r
+options(magma.path = "/path/to/magma")
+```
+
+## Quick start
+
+This example runs in a few seconds and needs no MAGMA. It simulates 300 correlated genes and hides six associated genes in one of 20 pathways.
 
 ```r
 library(CATFISH)
-options(magma.path = "/absolute/path/to/magma")
-magma_path()
+set.seed(1)
+genes <- data.frame(GENE = paste0("g", 1:300), CHR = rep(1:3, each = 100))
+R <- diag(100)
+R[cbind(1:99, 2:100)] <- R[cbind(2:100, 1:99)] <- 0.3
+z <- as.vector(replicate(3, t(chol(R)) %*% rnorm(100)))
+z[1:6] <- z[1:6] + 4
+genes$ZSTAT <- z
+genes$P     <- pnorm(z, lower.tail = FALSE)
+cor_pairs <- do.call(rbind, lapply(split(genes$GENE, genes$CHR), function(g)
+  data.frame(gene1 = head(g, -1), gene2 = tail(g, -1), r = 0.3)))
+pathways <- c(list(PWY_signal = paste0("g", 1:15)),
+              setNames(lapply(1:19, function(i) sample(genes$GENE[-(1:15)], 15)),
+                       paste0("PWY_", 1:19)))
+
+res  <- catfish_wy_pathways(genes, pathways = pathways, cor_pairs = cor_pairs,
+                            B = 1000, min_genes = 10, seed = 1)
+cand <- gene_prioritize(magma = genes, pathway_results = res, pathways = pathways)
 ```
 
-## Tutorial
+CATFISH finds the pathway with the signal, and ranks its six associated genes first:
 
-The full tutorial, with every function and all of its parameters, is in [`tutorial/CATFISH_tutorial.md`](tutorial/CATFISH_tutorial.md) (also as [PDF](tutorial/CATFISH_tutorial.pdf)). The vignette (`vignette("catfish-workflow", package = "CATFISH")`) has a version that runs on simulated data in a few seconds.
+```
+ pathway_id n_genes   z_std p_calibrated p_fwer_std
+ PWY_signal      15 -25.333     0.000999   0.000999
+      PWY_4      15  -0.616     0.208791   0.958042
+      PWY_7      15  -0.478     0.228771   0.979021
 
-## Everything in one call
+ rank gene score magma_rank pathway_rank best_pathway
+    1   g4  3.85          1            8   PWY_signal
+    2   g5  3.55          2            8   PWY_signal
+    3   g2  3.37          3            8   PWY_signal
+```
 
-`catfish_run()` goes from GWAS summary statistics, or from MAGMA output you already have, to pathway results and candidate genes:
+`p_fwer_std` is the family-wise p-value, corrected for testing all pathways at once. `score` combines the gene's GWAS, MAGMA and pathway evidence.
+
+### On your own GWAS
+
+One function goes from GWAS summary statistics to pathways and candidate genes:
 
 ```r
 res <- catfish_run(
-  gwas_file      = "data/gwas.tsv",
-  rename_columns = c(CHR = "chr", SNP = "rs", POS = "ps", PVALUE = "p_wald", NMISS = "n_miss"),
-  n_total        = 1000,
-  bfile          = "data/plink_prefix",   # LD reference for MAGMA
-  species        = "sorghum",             # built-in gene locations and pathways
-  chroms         = 1:10, n_threads = 4,
+  gwas_file      = "my_gwas.assoc.txt",
+  rename_columns = c(CHR = "chr", SNP = "rs", POS = "ps", PVALUE = "p_wald"),
+  n_total        = 500,                 # sample size of the GWAS
+  bfile          = "my_genotypes",      # PLINK files used as the LD reference
+  species        = "sorghum",           # or your own pathway and gene-location files
   out_dir        = "results"
 )
-head(res$pathways)     # Westfall--Young results and the five component p-values
-head(res$candidates)   # ranked candidate genes
 
-# or from MAGMA output computed elsewhere (e.g. one chromosome per cluster job)
-res <- catfish_run(magma_dir = "results/magma", species = "sorghum", out_dir = "results")
+head(res$pathways)     # one row per pathway, with family-wise p-values
+head(res$candidates)   # genes ranked by GWAS, MAGMA and pathway evidence
 ```
 
-It runs MAGMA annotation and gene analysis, reads all chromosomes back, builds the gene--gene correlations, runs the Westfall--Young test, adds the component tests and ranks candidate genes, writing each result to `out_dir`.
+If you have already run MAGMA, give its output folder instead with `magma_dir = "magma_output"`.
 
-## Step by step
+**More detail.** The [user guide](docs/GUIDE.md) shows each step on its own. It covers running MAGMA from R, building the gene correlations, using the built-in organisms or your own pathway files, running the five tests one by one, and ranking candidate genes. Every function and parameter is documented in the [tutorial](tutorial/CATFISH_tutorial.md).
 
-The same analysis, one function per step. The GWAS itself is run outside CATFISH (GEMMA, GAPIT, PLINK, ...); CATFISH starts from its SNP-level summary statistics.
+## Results
 
-### 1. Gene locations
+### Human cholesterol and disease traits
 
-```r
-gff3_to_geneloc(gff = "data/reference.gff3", out = "results/species.genes.loc")
-```
+We applied CATFISH to LDL and HDL cholesterol GWAS of up to 1.3 million people from five ancestry groups. In the largest studies almost every pathway looks associated, yet CATFISH ranked lipoprotein assembly, remodeling and clearance first for both traits in all five groups. Across nine human diseases and traits, adding pathway evidence to the gene ranking placed more known disease genes near the top of the list than GWAS or gene-level tests alone, and more than PoPS, a widely used machine-learning method, without any training data.
 
-Built-in gene location files exist for maize, sorghum, arabidopsis and *Drosophila* (`inst/extdata/*.genes.loc`).
+![Lipid pathways in five ancestry groups](man/figures/readme_lipids.png)
 
-### 2. MAGMA annotation
+**Figure 1. Lipid pathways.** (a, b) Gene-level association across the genome for LDL and HDL cholesterol. (c, d) Rank of the leading pathways in each ancestry group, with lipoprotein metabolism first in all of them. (e, f) Pathway strength against pathway size. The lipoprotein pathway (circled) stands out from pathways of every size. (g) Pathway ranks agree between the two traits.
 
-```r
-ann <- magma_annotate(
-  stats_file     = "data/gwas.tsv",
-  rename_columns = c(CHR = "chr", SNP = "rs", POS = "ps", PVALUE = "p_wald"),
-  gene_loc       = "results/species.genes.loc",
-  out_prefix     = "trait",
-  out_dir        = "results/annot",
-  window         = c(25, 25),          # kb up/downstream
-  nonhuman       = TRUE
-)
-```
+### Sorghum
 
-### 3. MAGMA gene analysis, per chromosome
+We also ran CATFISH on the sorghum Bioenergy Association Panel, a small and genetically structured crop panel of 327 lines, and checked its calibration on the real genotypes with phenotype permutations. At a new locus on chromosome 4 that raises stem sugar and lowers fibre, CATFISH singled out two enzyme genes, an aldehyde dehydrogenase (*SbALDH3E1*) and a thioredoxin reductase, as candidates for follow-up experiments.
 
-```r
-magma_gene(
-  bfile          = "data/plink_prefix",
-  gene_annot     = ann$gene_annot,
-  stats_file     = "data/gwas.tsv",
-  rename_columns = c(CHR = "chr", SNP = "rs", PVALUE = "p_wald", NMISS = "n_miss"),
-  n_total        = 1000,
-  out_prefix     = "trait",
-  out_dir        = "results/magma",
-  gene_model     = "snp-wise=mean",
-  chroms         = 1:10,               # one run per chromosome: trait_chr1, ...
-  n_threads      = 10                  # 1 = one after another
-)
-```
+![A sorghum locus shared by stem sugar and fibre](man/figures/readme_sorghum.png)
 
-On a cluster, run one chromosome per array job with `chroms = <that chromosome>`.
+**Figure 2. A sorghum locus shared by stem sugar and fibre.** (a, b) Lines carrying the sugar-raising allele have more sugar and less fibre. (c) The same variants affect both traits. (d) Gene ranks across the locus, where the two enzymes rank highest. (e) Gene ranks without pathway evidence, with it, and with each gene left out of its own pathways. *SbALDH3E1* keeps its high rank for sugar and the thioredoxin reductase for fibre, so that support comes from other genes in their pathways.
 
-**Gene model.** Westfall--Young calibration assumes gene p-values are uniform where there is no association. MAGMA's SNP-wise mean model meets this when the GWAS is well calibrated; the SNP-wise top model, and `multi=snp-wise` which includes it, are often inflated in panels with long-range LD, and that inflation is then read as pathway signal. `magma_read_genes()` prints the median of every gene p-value column (about 0.5 expected) so this can be checked.
+A manuscript describing CATFISH is in preparation for submission.
 
-**Genomic control.** By default (`gc = TRUE`), `catfish_wy_pathways()`, `catfish_omni2_pathways()` and `catfish_run()` centre the gene z-scores at their median (z from log P, minus the median over all genes supplied, back to P). This removes a genome-wide shift that a GWAS can carry, which a self-contained pathway test would otherwise read as signal. It changes neither the order of genes nor the gene--gene correlations; the shift removed is reported as `gc_shift`. It does not remove inflation that grows with gene size, so the choice of gene model above still matters. Supply the whole genome's gene results, not a subset, because the median is taken over the genes supplied.
+## License
 
-Centring cannot tell a technical shift from real polygenic signal. In a highly polygenic, well-powered GWAS the median gene is itself associated, and centring then asks whether a pathway is more associated than the median gene, which is closer to a competitive test; CATFISH prints a note when the median gene z exceeds 0.5. Set `gc = FALSE` for the strict self-contained test, for gene results that do not cover the whole genome, for gene p-values already corrected in another way, or to reproduce uncentred results.
-
-### 4. Read all chromosomes back
-
-```r
-genes <- magma_read_genes(dir = "results/magma", pattern = "^trait_chr.*\\.genes\\.out$")
-
-raw <- list.files("results/magma", "^trait_chr.*\\.genes\\.raw$", full.names = TRUE)
-magma_genesraw_to_cor_pairs_banded(raw, "results/magma/trait_gene_cor_pairs.txt",
-                                   gene_regex = "^SORBI")   # pattern of your gene IDs
-```
-
-MAGMA computes gene--gene correlations only within a chromosome, so all chromosome files are needed; they are written to one file.
-
-### 5. Pathways
-
-```r
-pw <- catfish_load_pathways(species = "sorghum")
-# built-in: "maize", "sorghum", "sorghum_reactome", "arabidopsis", "plant",
-#           "fly", "human", "human_reactome"
-# your own files: catfish_load_pathways(file = "x_pathways.tsv")  (PMN format),
-#                 catfish_load_gmt("x.gmt"), catfish_load_biocyc("x.csv")
-```
-
-A data.frame with `pathway_id`, `gene_id` (and optionally `pathway_name`), or a named list of gene vectors, works too.
-
-### 6. Westfall--Young pathway test
-
-```r
-res <- catfish_wy_pathways(
-  gene_results = genes,
-  pathways     = pw,
-  gene_col     = "GENE",
-  p_col        = "P",                  # P_SNPWISE_MEAN for a multi-model run
-  chr_col      = "CHR",
-  cor_file     = "results/magma/trait_gene_cor_pairs.txt",
-  B            = 10000,
-  min_genes    = 5,
-  max_genes    = 200,
-  seed         = 20260706
-)
-head(res)
-attr(res, "wy_threshold_05")
-```
-
-`catfish_omni2_pathways(..., perm_mode = "wy")` runs the same calibration and also reports the five component tests, multiple-testing adjustments and diagnostics.
-
-### 7. Candidate genes
-
-```r
-cand <- gene_prioritize(
-  magma           = genes,
-  magma_p_col     = "P",
-  pathway_results = res,
-  pathways        = pw,
-  gwas            = "data/gwas.tsv",   # optional SNP layer
-  gwas_snp_col    = "rs", gwas_p_col = "p_wald",
-  gene_annot      = ann$gene_annot,
-  targets         = c("GENE_A", "GENE_B")   # optional known genes
-)
-```
-
-Each gene's score is
-
-```
-score = S_gwas + S_magma + 0.5 S_pathway + 0.3 log10(1 + n_pathways)
-```
-
-where each S is the rank score -log10(rank / N) of that layer: the strongest SNP in or near the gene, the MAGMA gene p-value, and the strongest tested pathway that contains the gene (by `z_std`).
-
-## Output of `catfish_wy_pathways()`
-
-One row per pathway, sorted by `z_std`:
-
-| Column | Meaning |
-|---|---|
-| `pathway_id`, `pathway_name` | Pathway |
-| `z_std` | Observed omnibus standardised against the pathway's own null (more negative = stronger) |
-| `p_fwer_std` | Westfall--Young family-wise p-value; the headline result |
-| `p_calibrated` | Per-pathway calibrated p-value |
-| `gc_shift` | Median gene z removed by genomic control (same in every row; 0 with `gc = FALSE`) |
-| `n_genes` | Genes of the pathway present in the gene results |
-| `log10_p_omnibus`, `p_omnibus` | Analytic (uncalibrated) omnibus |
-| `p_fwer_wy` | Family-wise p-value on the raw omnibus scale |
-| `p_bonferroni` | Bonferroni on the analytic omnibus, for comparison |
-
-## Core parameters of `catfish_wy_pathways()`
-
-| Parameter | Meaning | Typical value |
-|---|---|---|
-| `gene_col`, `p_col`, `chr_col` | Gene ID, gene p-value and chromosome columns | `GENE`, `P`, `CHR` |
-| `cor_file` / `cor_pairs` | Gene--gene correlations (gene1, gene2, r) | from `magma_genesraw_to_cor_pairs_banded()` |
-| `B` | Null replicates | 10,000 |
-| `use_tfisher` | Include soft TFisher in the omnibus | `TRUE` |
-| `tau_grid` | Fixed soft TFisher grid; must not be estimated from the data | `c(0.01, 0.05, 0.5)` |
-| `min_genes`, `max_genes` | Pathway size limits (genes present) | 5--10, 200 |
-| `seed` | Seed for the null draws | any integer |
-
-## Notes
-
-- Gene IDs are matched case-insensitively between gene results, pathways and correlations.
-- The built-in sorghum pathways use `SORBI_` gene IDs, the IDs of the built-in `sorghum.genes.loc`.
-- Without gene--gene correlations every gene is treated as independent, and the null is no longer LD-aware; CATFISH warns when this happens.
-- Gene-length adjustment (`catfish_adjust_gene_p()`) is not needed for MAGMA gene p-values; see the vignette.
+MIT. See [LICENSE](LICENSE).
