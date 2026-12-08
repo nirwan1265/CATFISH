@@ -23,7 +23,7 @@ install.packages("remotes")
 remotes::install_github("nirwan1265/CATFISH")
 ```
 
-The required packages install automatically. They are listed in the [`DESCRIPTION`](DESCRIPTION) file.
+The required packages (data.table, TFisher, and ACAT from GitHub) install automatically. They are listed in the [`DESCRIPTION`](DESCRIPTION) file, R's version of a `requirements.txt`.
 
 To keep CATFISH in its own conda environment instead:
 
@@ -102,6 +102,24 @@ If you have already run MAGMA, give its output folder instead with `magma_dir = 
 
 **More detail.** The [user guide](docs/GUIDE.md) shows each step on its own. It covers running MAGMA from R, building the gene correlations, using the built-in organisms or your own pathway files, running the five tests one by one, and ranking candidate genes. Every function and parameter is documented in the [tutorial](tutorial/CATFISH_tutorial.md).
 
+## How gene prioritization works
+
+A GWAS points to regions of the genome, but a region often holds several genes that share the same signal, so the strongest SNP alone cannot say which gene matters. CATFISH ranks every gene by three kinds of evidence and adds them with equal weight.
+
+| Evidence | Question it answers |
+|---|---|
+| GWAS | Does the gene carry a strongly associated SNP? |
+| MAGMA | Is the gene as a whole associated with the trait? |
+| Pathway | Is the gene in a pathway whose other genes are also associated? |
+
+The pathway layer is what separates genes within the same region. Two neighbouring genes can have the same GWAS and MAGMA evidence, but only one of them may belong to a pathway that is associated with the trait. The score needs no training data, so it works the same way in any species.
+
+```r
+cand <- gene_prioritize(magma = genes, pathway_results = res, pathways = pw)
+```
+
+Each gene gets an overall rank and its rank on every layer, so you can see where its support comes from.
+
 ## Results
 
 ### Human cholesterol and disease traits
@@ -114,7 +132,7 @@ We applied CATFISH to LDL and HDL cholesterol GWAS of up to 1.3 million people f
 
 ### Sorghum
 
-We also ran CATFISH on the sorghum Bioenergy Association Panel, a small and genetically structured crop panel of 327 lines, and checked its calibration on the real genotypes with phenotype permutations. At a new locus on chromosome 4 that raises stem sugar and lowers fibre, CATFISH singled out two enzyme genes, an aldehyde dehydrogenase (*SbALDH3E1*) and a thioredoxin reductase, as candidates for follow-up experiments.
+We also ran CATFISH on the sorghum Bioenergy Association Panel, a small and genetically structured crop panel of 327 lines, and checked its calibration on the real genotypes with phenotype permutations. A new locus on chromosome 4 raises stem sugar and lowers fibre, and its GWAS signal spans about 20 genes that the association alone cannot tell apart. Gene prioritization used the pathway information to single out two enzyme genes, an aldehyde dehydrogenase (*SbALDH3E1*) and a thioredoxin reductase, as the best candidates in the region, while the other genes, several of them with no known function, ranked much lower. These two genes are now candidates for follow-up experiments.
 
 ![A sorghum locus shared by stem sugar and fibre](man/figures/readme_sorghum.png)
 
