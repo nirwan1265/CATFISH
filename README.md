@@ -23,7 +23,7 @@ install.packages("remotes")
 remotes::install_github("nirwan1265/CATFISH")
 ```
 
-The required packages (data.table, TFisher, and ACAT from GitHub) install automatically. They are listed in the [`DESCRIPTION`](DESCRIPTION) file, R's version of a `requirements.txt`.
+The required packages install automatically. They are listed in the [`DESCRIPTION`](DESCRIPTION) file.
 
 To keep CATFISH in its own conda environment instead:
 
